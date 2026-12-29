@@ -58,6 +58,7 @@
 #
 # Check only:
 #
+#     script/make-pretty check
 #     script/make-pretty check go
 #     script/make-pretty check clang
 #     script/make-pretty check clang-format
@@ -68,21 +69,48 @@
 #
 
 set -euo pipefail
-
-OT_CLANG_SOURCES=('*.c' '*.cc' '*.cpp' '*.h' '*.hpp')
-readonly OT_CLANG_SOURCES
-
-OT_MARKDOWN_SOURCES=('*.md')
-readonly OT_MARKDOWN_SOURCES
-
-OT_PYTHON_SOURCES=('*.py')
-readonly OT_PYTHON_SOURCES
+unset CDPATH
 
 OT_CLANG_TIDY_FIX_DIRS=('ot-rfsim/src')
 readonly OT_CLANG_TIDY_FIX_DIRS
 
 # shellcheck source=script/common.sh
 . "$(dirname "$0")"/common.sh
+
+run_openthread_make_pretty()
+{
+    local openthread_make_pretty="${OTNSDIR}/openthread/script/make-pretty"
+    local -a exclude_args=()
+    local dir
+
+    get_openthread
+
+    if [[ ! -f ${openthread_make_pretty} ]]; then
+        die "'${openthread_make_pretty}' not found; run 'git submodule update --init openthread' first."
+    fi
+
+    if [[ ${#OTNS_EXCLUDE_DIRS[@]} -gt 0 ]]; then
+        for dir in "${OTNS_EXCLUDE_DIRS[@]}"; do
+            exclude_args+=(--exclude "${dir}")
+        done
+    fi
+
+    if [[ ${#exclude_args[@]} -gt 0 ]]; then
+        bash "${openthread_make_pretty}" "${exclude_args[@]}" "$@"
+    else
+        bash "${openthread_make_pretty}" "$@"
+    fi
+}
+
+do_python_pretty()
+{
+    (
+        if [[ -z ${VIRTUAL_ENV:-} && -f ${OTNSDIR}/.venv-otns/bin/activate ]]; then
+            activate_python_venv
+        fi
+        run_openthread_make_pretty "$@"
+    )
+}
 
 do_go_format()
 {
@@ -124,28 +152,6 @@ do_go_mod_format()
     go mod tidy
 }
 
-do_clang_format()
-{
-    get_openthread
-    echo -e '========================================'
-    echo -e '     format c/c++ (clang-format)'
-    echo -e '========================================'
-
-    git ls-files "${OT_CLANG_SOURCES[@]}" | grep -v -E "^($(echo "${OTNS_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n3 -P"$OTNS_BUILD_JOBS" openthread/script/clang-format -style=file -i -verbose
-}
-
-do_clang_format_check()
-{
-    get_openthread
-    echo -e '========================================'
-    echo -e '     check c/c++ (clang-format)'
-    echo -e '========================================'
-
-    git ls-files "${OT_CLANG_SOURCES[@]}" | grep -v -E "^($(echo "${OTNS_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n3 -P"$OTNS_BUILD_JOBS" openthread/script/clang-format-check
-}
-
 do_clang_tidy_fix()
 {
     get_openthread
@@ -172,97 +178,39 @@ do_clang_tidy_check()
         && ../../../openthread/script/clang-tidy -j"$OTNS_BUILD_JOBS" "${OT_CLANG_TIDY_FIX_DIRS[@]}")
 }
 
-do_markdown_format()
-{
-    echo -e '========================================'
-    echo -e '     format markdown'
-    echo -e '========================================'
-
-    git ls-files "${OT_MARKDOWN_SOURCES[@]}" | grep -v -E "^($(echo "${OTNS_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n10 -P"$OTNS_BUILD_JOBS" npx prettier@2.0.4 --write
-}
-
-do_markdown_check()
-{
-    echo -e '========================================'
-    echo -e '     check markdown'
-    echo -e '========================================'
-
-    git ls-files "${OT_MARKDOWN_SOURCES[@]}" | grep -v -E "^($(echo "${OTNS_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n10 -P"$OTNS_BUILD_JOBS" npx prettier@2.0.4 --check
-}
-
-do_python_format()
-{
-    activate_python_venv
-    echo -e '========================================'
-    echo -e '     format python'
-    echo -e '========================================'
-
-    git ls-files "${OT_PYTHON_SOURCES[@]}" | grep -v -E "^($(echo "${OTNS_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n10 -P"$OTNS_BUILD_JOBS" python3 -m yapf --verbose --style '{based_on_style: google, column_limit: 119}' -ipr
-}
-
-do_python_check()
-{
-    activate_python_venv
-    echo -e '========================================'
-    echo -e '     check python'
-    echo -e '========================================'
-
-    git ls-files "${OT_PYTHON_SOURCES[@]}" | grep -v -E "^($(echo "${OTNS_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n10 -P"$OTNS_BUILD_JOBS" python3 -m yapf --verbose --style '{based_on_style: google, column_limit: 119}' -dpr
-}
-
-do_shell_format()
-{
-    echo -e '========================================'
-    echo -e '     format shell'
-    echo -e '========================================'
-
-    git ls-files | xargs shfmt -f | grep -v -E "^($(echo "${OTNS_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n10 -P"$OTNS_BUILD_JOBS" shfmt -i 4 -bn -ci -fn -s -w
-}
-
-do_shell_check()
-{
-    echo -e '========================================'
-    echo -e '     check shell'
-    echo -e '========================================'
-
-    git ls-files | xargs shfmt -f | grep -v -E "^($(echo "${OTNS_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n10 -P"$OTNS_BUILD_JOBS" shfmt -i 4 -bn -ci -fn -s -d
-
-    git ls-files | xargs shfmt -f | grep -v -E "^($(echo "${OTNS_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n10 -P"$OTNS_BUILD_JOBS" shellcheck -x
-}
-
 do_check()
 {
-    if [ $# == 0 ]; then
+    if [[ $# -eq 0 ]]; then
+        install_pretty_tools
         do_go_format_check
         do_go_mod_check
-        do_clang_format_check
+        run_openthread_make_pretty check clang-format
         do_clang_tidy_check
-        do_markdown_check
-        do_python_check
-        do_shell_check
-    elif [ "$1" == 'go' ]; then
+        run_openthread_make_pretty check markdown
+        do_python_pretty check python
+        run_openthread_make_pretty check shell
+    elif [[ $# -gt 1 ]]; then
+        echo >&2 "Unexpected argument: $2"
+        # 128 for Invalid arguments
+        exit 128
+    elif [[ $1 == 'go' ]]; then
+        install_pretty_tools
         do_go_format_check
         do_go_mod_check
-    elif [ "$1" == 'clang' ]; then
-        do_clang_format_check
+    elif [[ $1 == 'clang' ]]; then
+        run_openthread_make_pretty check clang-format
         do_clang_tidy_check
-    elif [ "$1" == 'clang-format' ]; then
-        do_clang_format_check
-    elif [ "$1" == 'clang-tidy' ]; then
+    elif [[ $1 == 'clang-format' ]]; then
+        run_openthread_make_pretty check clang-format
+    elif [[ $1 == 'clang-tidy' ]]; then
         do_clang_tidy_check
-    elif [ "$1" == 'markdown' ]; then
-        do_markdown_check
-    elif [ "$1" == 'python' ]; then
-        do_python_check
-    elif [ "$1" == 'shell' ]; then
-        do_shell_check
+    elif [[ $1 == 'markdown' ]]; then
+        run_openthread_make_pretty check markdown
+    elif [[ $1 == 'python' ]]; then
+        do_python_pretty check python
+    elif [[ $1 == 'shell' ]]; then
+        install_pretty_tools
+        run_openthread_make_pretty check shell
     else
         echo >&2 "Unsupported check: $1. Supported: go, clang, clang-format, clang-tidy, markdown, python, shell"
         # 128 for Invalid arguments
@@ -272,41 +220,47 @@ do_check()
 
 main()
 {
-    install_pretty_tools
+    cd -- "${OTNSDIR}"
 
-    if [ $# == 0 ]; then
+    if [[ $# -eq 0 ]]; then
+        install_pretty_tools
         do_go_format
         do_go_mod_format
         do_clang_tidy_fix
-        do_clang_format
-        do_markdown_format
-        do_python_format
-        do_shell_format
-    elif [ "$1" == 'go' ]; then
-        do_go_format
-        do_go_mod_format
-    elif [ "$1" == 'clang' ]; then
-        do_clang_tidy_fix
-        do_clang_format
-    elif [ "$1" == 'clang-format' ]; then
-        do_clang_format
-    elif [ "$1" == 'clang-tidy' ]; then
-        do_clang_tidy_fix
-    elif [ "$1" == 'markdown' ]; then
-        do_markdown_format
-    elif [ "$1" == 'python' ]; then
-        do_python_format
-    elif [ "$1" == 'shell' ]; then
-        do_shell_format
-    elif [ "$1" == 'check' ]; then
+        run_openthread_make_pretty clang-format
+        run_openthread_make_pretty markdown
+        do_python_pretty python
+        run_openthread_make_pretty shell
+    elif [[ $1 == 'check' ]]; then
         shift
         do_check "$@"
+    elif [[ $# -gt 1 ]]; then
+        echo >&2 "Unexpected argument: $2"
+        # 128 for Invalid arguments
+        exit 128
+    elif [[ $1 == 'go' ]]; then
+        install_pretty_tools
+        do_go_format
+        do_go_mod_format
+    elif [[ $1 == 'clang' ]]; then
+        do_clang_tidy_fix
+        run_openthread_make_pretty clang-format
+    elif [[ $1 == 'clang-format' ]]; then
+        run_openthread_make_pretty clang-format
+    elif [[ $1 == 'clang-tidy' ]]; then
+        do_clang_tidy_fix
+    elif [[ $1 == 'markdown' ]]; then
+        run_openthread_make_pretty markdown
+    elif [[ $1 == 'python' ]]; then
+        do_python_pretty python
+    elif [[ $1 == 'shell' ]]; then
+        install_pretty_tools
+        run_openthread_make_pretty shell
     else
         echo >&2 "Unsupported action: $1. Supported: go, clang, clang-format, clang-tidy, markdown, python, shell, check"
         # 128 for Invalid arguments
         exit 128
     fi
-
 }
 
 main "$@"
