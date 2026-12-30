@@ -619,6 +619,8 @@ Node<1>  3 packets transmitted, 3 packets received. Packet loss = 0.0%. Round-tr
 
 Display finished ping sessions.
 
+Ping requests have a 10-second timeout. Any ping request without a reply before 10 seconds (including a reply arriving at or after 10 seconds) is treated as failed and reported with `delay=10000.000ms`.
+
 ```bash
 > ping 1 2 count 3
 (...)
