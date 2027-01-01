@@ -26,7 +26,7 @@
 
 module github.com/openthread/ot-ns
 
-go 1.23.0
+go 1.25.0
 
 require (
 	github.com/alecthomas/participle v0.7.1
@@ -49,6 +49,6 @@ require (
 	go.uber.org/atomic v1.7.0 // indirect
 	go.uber.org/multierr v1.6.0 // indirect
 	golang.org/x/sys v0.31.0 // indirect
-	golang.org/x/text v0.23.0 // indirect
+	golang.org/x/text v0.39.0 // indirect
 	google.golang.org/genproto v0.0.0-20230410155749-daa745c078e1 // indirect
 )
